@@ -3,8 +3,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 export default function SignIn() {
-  const [username, setUsername] = useState("integration");
-  const [password, setPassword] = useState("deltek123");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const router = useRouter();
 
@@ -36,7 +36,6 @@ export default function SignIn() {
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button className="w-full bg-deltek text-white rounded py-2 font-semibold">Sign in</button>
       </form>
-      <p className="text-xs text-gray-400 mt-3">Sample sign-in: username <b>integration</b>, password <b>deltek123</b>. The token lasts 1 hour.</p>
     </div>
   );
 }
