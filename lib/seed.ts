@@ -75,7 +75,7 @@ export async function seedAll(): Promise<Record<string, number>> {
 }
 
 export async function ensureSeeded(): Promise<void> {
-  // Seed on first use when the tables are empty (local dev convenience).
-  const ts = await readTable("timesheets");
-  if (ts.length === 0) await seedAll();
+  // readTable supplies defaults only when a table has never been saved.
+  // An empty saved timesheet table must not reset employees, tokens or sync logs.
+  await readTable("timesheets");
 }

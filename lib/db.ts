@@ -1,81 +1,48 @@
-// Data layer. Every route goes through readTable / writeTable only.
-// Two backends behind this one interface:
-//  - Blob backend when BLOB_READ_WRITE_TOKEN is set (used on Vercel).
-//  - In-memory store otherwise (module-level Map). This fallback applies
-//    whenever no Blob token is set, including on Vercel: the app keeps
-//    working instead of failing. The memory store lives for the life of
-//    this server instance; on first access it is seeded with the practice
-//    data from lib/seed.ts, so the app always opens with the practice
-//    company, employees, timesheets and batches.
-// A Postgres backend can be added later behind this same interface.
+// Each Vercel project connects to its own private Blob store. The app prefix
+// is a second isolation boundary. Memory is exclusively for local practice.
+import { get, put } from "@vercel/blob";
 
-const APP = "deltek-timekeeping";
+const PREFIX = "deltek-timekeeping/tables";
+const persistent = process.env.VERCEL === "1" || !!process.env.BLOB_READ_WRITE_TOKEN;
+const memory = new Map<string, unknown[]>();
 
-function useBlob(): boolean {
-  return !!process.env.BLOB_READ_WRITE_TOKEN;
+async function defaults(): Promise<Record<string, unknown[]>> {
+  const s = await import("./seed");
+  return { employees: s.employees, projects: s.projects, payTypes: s.payTypes.map((code) => ({ code })), timesheets: s.timesheets, punches: [], syncRuns: [], tokens: [] };
 }
 
-async function readBlob(name: string): Promise<any[]> {
-  const { list } = await import("@vercel/blob");
-  const key = `${APP}/tables/${name}.json`;
-  const res = await list({ prefix: key });
-  const hit = res.blobs.find((b) => b.pathname === key);
-  if (!hit) return [];
-  const r = await fetch(hit.url);
-  if (!r.ok) return [];
-  return (await r.json()) as any[];
+function copy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
-async function writeBlob(name: string, rows: any[]): Promise<void> {
-  const { put } = await import("@vercel/blob");
-  await put(`${APP}/tables/${name}.json`, JSON.stringify(rows, null, 2), {
-    access: "public",
-    addRandomSuffix: false,
-    contentType: "application/json",
-  });
+export async function readTable<T = any>(name: string): Promise<T[]> {
+  if (persistent) {
+    // Read origin storage, not a cached version of an overwritten table.
+    // Missing credentials and storage failures throw; never substitute empty data.
+    const result = await get(`${PREFIX}/${name}.json`, { access: "private", useCache: false });
+    if (result && result.statusCode === 200) {
+      const rows: unknown = await new Response(result.stream).json();
+      if (!Array.isArray(rows)) throw new Error(`Invalid persisted table: ${name}`);
+      return rows as T[];
+    }
+  } else if (memory.has(name)) {
+    return copy(memory.get(name)) as T[];
+  }
+  // Defaults apply only to a table that has never been saved. Reading does not
+  // write defaults: an initializing instance must not overwrite a concurrent save.
+  return copy((await defaults())[name] ?? []) as T[];
 }
 
-// ---- In-memory fallback (no Blob token) ----
-
-const memoryTables = new Map<string, any[]>();
-let memorySeeded = false;
-let memorySeedPromise: Promise<void> | null = null;
-
-function deepCopy<T>(rows: T[]): T[] {
-  return JSON.parse(JSON.stringify(rows)) as T[];
-}
-
-// Seed the memory store from lib/seed.ts on first access. The seed data is
-// copied in directly (not through seedAll/writeTable) so seeding can never
-// recurse back into this function.
-async function ensureMemorySeeded(): Promise<void> {
-  if (memorySeeded) return;
-  if (memorySeedPromise) return memorySeedPromise;
-  memorySeedPromise = (async () => {
-    const s = await import("./seed");
-    memoryTables.set("employees", deepCopy(s.employees));
-    memoryTables.set("projects", deepCopy(s.projects));
-    memoryTables.set("payTypes", s.payTypes.map((p) => ({ code: p })));
-    memoryTables.set("timesheets", deepCopy(s.timesheets));
-    memoryTables.set("punches", []);
-    memoryTables.set("syncRuns", []);
-    memoryTables.set("tokens", []);
-    memorySeeded = true;
-  })();
-  return memorySeedPromise;
-}
-
-export async function readTable(name: string): Promise<any[]> {
-  if (useBlob()) return readBlob(name);
-  await ensureMemorySeeded();
-  return deepCopy(memoryTables.get(name) ?? []);
-}
-
-export async function writeTable(name: string, rows: any[]): Promise<void> {
-  if (useBlob()) {
-    await writeBlob(name, rows);
+export async function writeTable(name: string, rows: unknown[]): Promise<void> {
+  if (persistent) {
+    await put(`${PREFIX}/${name}.json`, JSON.stringify(rows, null, 2), {
+      access: "private",
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: "application/json",
+      cacheControlMaxAge: 60,
+    });
     return;
   }
-  await ensureMemorySeeded();
-  memoryTables.set(name, deepCopy(rows));
+  memory.set(name, copy(rows));
 }

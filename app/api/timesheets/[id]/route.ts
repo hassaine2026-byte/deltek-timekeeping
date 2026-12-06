@@ -4,19 +4,21 @@ import { requireAuth, unauthorized } from "@/lib/auth";
 import { calcHours } from "@/lib/hours";
 import type { Timesheet } from "@/lib/types";
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   if (!(await requireAuth(req))) return unauthorized();
   const rows = (await readTable("timesheets")) as Timesheet[];
-  const ts = rows.find((t) => t.id === params.id);
+  const ts = rows.find((t) => t.id === id);
   if (!ts) return new Response(JSON.stringify({ error: "timesheet not found" }), { status: 404 });
   return Response.json(ts);
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   if (!(await requireAuth(req))) return unauthorized();
   const body = await req.json().catch(() => ({}));
   const rows = (await readTable("timesheets")) as Timesheet[];
-  const i = rows.findIndex((t) => t.id === params.id);
+  const i = rows.findIndex((t) => t.id === id);
   if (i < 0) return new Response(JSON.stringify({ error: "timesheet not found" }), { status: 404 });
   if (rows[i].status === "sent") {
     return new Response(JSON.stringify({ error: "sent timesheet is locked" }), { status: 409 });

@@ -86,3 +86,21 @@ Deployment is done with `deploy.sh` once the Vercel project exists:
 ```
 
 The script uploads the source files (excluding `node_modules`, `.next`, `.git`, and `data/`), collects each file's SHA1 and size, then creates a production deployment for the project under the Hass Team. The project must already exist in the Vercel dashboard, and the Blob store must be connected so `BLOB_READ_WRITE_TOKEN` is set.
+
+## Production storage configuration
+
+This project uses its own private Vercel Blob store: **deltek-data**. Do not connect
+other application projects to this store. Each app also prefixes its table
+paths with `deltek-timekeeping/tables/` as a second isolation boundary.
+
+Vercel deployments always use persistent storage with the connected store's
+`BLOB_deltek-data_ID` and OIDC identity (or an explicit `BLOB_READ_WRITE_TOKEN`).
+Storage failures are reported instead of falling back to an empty memory store.
+Private SDK reads bypass the cache; saves explicitly overwrite the table file.
+Defaults are returned only for missing tables and never written during reads,
+so a new server instance cannot overwrite a concurrent save. Local development
+uses memory unless an explicit Blob read/write token is provided.
+
+Table files use whole-table replacement. This practice project expects one
+sync run at a time; concurrent writers need database transactions or ETag
+conflict handling before this is used for production payroll.
