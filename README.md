@@ -68,10 +68,12 @@ Sample data: 5 employees (Sarah Chen, Marcus Webb, Priya Nair, Tom Alvarez, Lena
 
 `lib/db.ts` is the only data layer: `readTable(name)` / `writeTable(name, rows)`. Two backends sit behind it:
 
-- Local JSON files under `data/tables/` when `BLOB_READ_WRITE_TOKEN` is not set (local development).
-- Vercel Blob (one JSON file per table, key `deltek-timekeeping/tables/<name>.json`) when the token is set.
+- Private Vercel Blob on Vercel using the connected store's OIDC identity,
+  or locally with an explicit read/write token. Paths are
+  `deltek-timekeeping/tables/<name>.json`.
+- In-memory storage for local practice by default.
 
-On Vercel (`VERCEL=1`) the Blob token is required and the app fails loudly at startup if it is missing. A Postgres backend can be added later behind the same `readTable`/`writeTable` interface.
+Storage failures propagate on Vercel; no memory fallback is used.
 
 ## What this proves
 
@@ -85,7 +87,7 @@ Deployment is done with `deploy.sh` once the Vercel project exists:
 ./deploy.sh deltek-timekeeping
 ```
 
-The script uploads the source files (excluding `node_modules`, `.next`, `.git`, and `data/`), collects each file's SHA1 and size, then creates a production deployment for the project under the Hass Team. The project must already exist in the Vercel dashboard, and the Blob store must be connected so `BLOB_READ_WRITE_TOKEN` is set.
+The script uploads the source files (excluding `node_modules`, `.next`, `.git`, and `data/`), collects each file's SHA1 and size, then creates a production deployment for the project under the Hass Team. The project must already exist in the Vercel dashboard, and the Blob store must be connected using OIDC (`BLOB_STORE_ID`).
 
 ## Production storage configuration
 
@@ -94,7 +96,7 @@ other application projects to this store. Each app also prefixes its table
 paths with `deltek-timekeeping/tables/` as a second isolation boundary.
 
 Vercel deployments always use persistent storage with the connected store's
-`BLOB_deltek-data_ID` and OIDC identity (or an explicit `BLOB_READ_WRITE_TOKEN`).
+`BLOB_STORE_ID` and OIDC identity (or an explicit `BLOB_READ_WRITE_TOKEN`).
 Storage failures are reported instead of falling back to an empty memory store.
 Private SDK reads bypass the cache; saves explicitly overwrite the table file.
 Defaults are returned only for missing tables and never written during reads,
