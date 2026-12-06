@@ -1,0 +1,5 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+body { background: #f1f4f8; }
+input, select, textarea { outline: none; }
